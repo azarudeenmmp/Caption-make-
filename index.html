@@ -57,7 +57,7 @@ label.k input{width:auto}
 <button id="lis">🎙 Auto-listen (Chrome)</button>
 <label class="k"><input type="checkbox" id="tg" checked> Convert Tamil script to Tanglish</label>
 </div>
-<p class="s" style="font-size:13px;margin-bottom:10px">Auto-listen: press it, then play the video with speaker volume up in a quiet room. Captions are added as words are heard. Or paste your script below.</p>
+<p class="s" style="font-size:13px;margin-bottom:10px">Auto-listen: press it and the video plays while its audio is analysed and captions appear as words are heard. It runs at normal speed, so wait until the video ends. Or paste your script below.</p>
 <textarea id="tx" placeholder="Paste text here. Tamil script or Tanglish, one line per sentence..."></textarea>
 <div class="r" style="margin-top:8px">
 <span>Words per caption</span><select id="wpc" style="width:70px"><option>2</option><option>3</option><option selected>4</option><option>5</option><option>6</option></select>
@@ -177,7 +177,7 @@ document.getElementById('dl').onclick=function(){
   a.download='captions.srt';document.body.appendChild(a);a.click();a.remove();
   say('If nothing downloaded, long-press and use Copy text instead.');
 };
-var rec=null,lastEnd=0;
+var rec=null,lastEnd=0,trk=null;
 document.getElementById('lis').onclick=function(){
   var btn=this,SR=window.SpeechRecognition||window.webkitSpeechRecognition;
   if(rec){rec.keep=false;rec.stop();return}
@@ -197,9 +197,18 @@ document.getElementById('lis').onclick=function(){
     caps.sort(function(a,b){return a.s-b.s});render();say('Listening... '+caps.length+' captions');
   };
   rec.onerror=function(e){say('Mic error: '+e.error+'. Allow microphone access.')};
-  rec.onend=function(){if(rec&&rec.keep){try{rec.start();return}catch(x){}}rec=null;btn.textContent='🎙 Auto-listen (Chrome)';};
+  rec.onend=function(){if(rec&&rec.keep){try{trk?rec.start(trk):rec.start();return}catch(x){}}rec=null;btn.textContent='🎙 Auto-listen (Chrome)';};
   rec.keep=true;
-  try{rec.start();btn.textContent='⏹ Stop listening';say('Listening... now play the video.');v.play&&v.play().catch(function(){})}catch(x){say('Could not start mic.')}
+  trk=null;
+  v.play().catch(function(){}).then(function(){
+    try{if(v.captureStream){var as=v.captureStream().getAudioTracks();if(as.length)trk=as[0]}}catch(x){}
+    var via=false;
+    try{
+      if(trk){try{rec.start(trk);via=true}catch(x){trk=null;rec.start()}}else rec.start();
+      btn.textContent='⏹ Stop listening';
+      say(via?'Analysing the video audio directly. Let it play to the end.':'Your browser cannot read video audio directly, so it is using the mic. Raise the speaker volume and keep the room quiet.');
+    }catch(x){say('Could not start. Allow microphone access.')}
+  });
 };
 render();
 </script>
