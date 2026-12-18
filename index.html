@@ -64,9 +64,11 @@ input[type=color]{width:38px;height:34px;padding:0;border:1px solid var(--line);
 </div>
 
 <div class="card">
-  <h2>Auto-caption from voice</h2>
-  <div class="row"><select id="lang"><option value="ta-IN">Tamil speech</option><option value="en-IN">English speech</option></select><button class="pri" onclick="autoCap()">🎙 Auto-caption</button><button onclick="stopCap()">Stop</button></div>
-  <label id="st" style="display:block;margin-top:8px">Plays the video and listens to its sound. Turn the volume up, use Chrome, and allow the microphone.</label>
+  <h2>Auto-caption from video audio</h2>
+  <div class="row"><select id="lang"><option value="tamil">Tamil speech</option><option value="english">English speech</option><option value="hindi">Hindi speech</option></select>
+  <select id="model"><option value="Xenova/whisper-small">Better (about 250 MB)</option><option value="Xenova/whisper-base">Faster (about 150 MB)</option></select></div>
+  <div class="row" style="margin-top:8px"><button class="pri" onclick="autoCap()">Analyse audio &amp; create captions</button></div>
+  <label id="st" style="display:block;margin-top:8px">Reads the sound straight from your uploaded video. The first run downloads the AI model once, then it works offline.</label>
 </div>
 
 <div class="card">
@@ -173,22 +175,33 @@ function tam(s){
  }
  return o.replace(/ngg/g,'ng').replace(/njj/g,'nj');
 }
-var rec=null,run=false;
 function sst(m){document.getElementById('st').textContent=m}
-function autoCap(){
- var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
- if(!v.src){sst('Upload a video first.');return}
- if(!SR){sst('This browser has no speech recognition. Open in Chrome.');return}
- caps=[];draw();var last=0;run=true;
- rec=new SR();rec.lang=document.getElementById('lang').value;rec.continuous=true;rec.interimResults=false;
- rec.onresult=function(e){for(var i=e.resultIndex;i<e.results.length;i++){if(!e.results[i].isFinal)continue;var x=e.results[i][0].transcript.trim();if(!x)continue;var t=v.currentTime,d=Math.max(1,x.split(/\s+/).length*0.45),s=Math.max(last,t-d);caps.push({s:+s.toFixed(1),e:+t.toFixed(1),t:tam(x)});last=t;draw()}};
- rec.onerror=function(e){sst('Mic error: '+e.error+'. Allow microphone access.')};
- rec.onend=function(){if(run&&!v.ended&&!v.paused){try{rec.start()}catch(x){}}};
- v.onended=stopCap;v.currentTime=0;v.play();rec.start();
- sst('Listening… captions appear below as the video plays.');
-}
-function stopCap(){run=false;try{rec.stop()}catch(x){}v.pause();sst('Done. Fix any wrong words below.')}
 draw();tick();
+</script>
+<script type="module">
+import {pipeline} from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.5.1';
+var asr=null,asrName='';
+window.autoCap=async function(){
+ if(!file.files[0]){sst('Upload a video first.');return}
+ try{
+  sst('Reading audio from the video…');
+  var buf=await file.files[0].arrayBuffer();
+  var ctx=new (window.AudioContext||window.webkitAudioContext)({sampleRate:16000});
+  var ab=await ctx.decodeAudioData(buf);
+  var a=ab.getChannelData(0);
+  if(ab.numberOfChannels>1){var b=ab.getChannelData(1);a=a.map(function(x,i){return (x+b[i])/2})}
+  var m=document.getElementById('model').value;
+  if(!asr||asrName!==m){
+   sst('Downloading AI model (first time only)…');
+   asr=await pipeline('automatic-speech-recognition',m,{progress_callback:function(p){if(p.status==='progress')sst('Downloading model… '+Math.round(p.progress)+'%')}});
+   asrName=m;
+  }
+  sst('Listening to the audio… this can take a few minutes.');
+  var out=await asr(a,{language:document.getElementById('lang').value,task:'transcribe',return_timestamps:true,chunk_length_s:30,stride_length_s:5});
+  caps=out.chunks.map(function(c){var s0=c.timestamp[0]||0,e0=(c.timestamp[1]==null)?s0+2:c.timestamp[1];return{s:+s0.toFixed(1),e:+e0.toFixed(1),t:tam(c.text.trim())}}).filter(function(c){return c.t});
+  draw();sst('Done! '+caps.length+' captions created. Fix any wrong words below.');
+ }catch(e){sst('Error: '+e.message)}
+};
 </script>
 </body>
 </html>
